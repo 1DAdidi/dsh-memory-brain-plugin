@@ -1,0 +1,297 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>记忆脉搏 · 记忆星脑</title>
+<style>
+  :root{
+    --bg:#0b1020; --panel:#121a2e; --line:#1e2a44; --text:#dfe7ff; --dim:#8a99bb;
+    --cyan:#57d8c9; --gold:#ffbe55; --pink:#ff77a9; --violet:#b48cff; --ok:#69db7c; --warn:#ffb84d; --err:#ff6b6b;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:radial-gradient(1200px 700px at 70% -10%,#1a2444 0%,var(--bg) 60%);color:var(--text);
+       font:14px/1.6 "Microsoft YaHei",system-ui,-apple-system,Segoe UI,sans-serif;min-height:100vh}
+  header{display:flex;align-items:center;gap:14px;padding:16px 22px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+  header h1{margin:0;font-size:17px;font-weight:600;letter-spacing:.5px}
+  .tabs{display:flex;gap:8px;margin-left:auto}
+  .tab{padding:6px 14px;border:1px solid var(--line);border-radius:8px;background:#0f172a;color:var(--dim);cursor:pointer;font-size:13px}
+  .tab.on{color:#fff;border-color:#3a4b74;background:#1b2745}
+  main{padding:20px 22px;display:grid;gap:18px;grid-template-columns:repeat(auto-fit,minmax(320px,1fr))}
+  .card{background:linear-gradient(180deg,#131c33,#101828);border:1px solid var(--line);border-radius:14px;padding:16px 18px}
+  .card h2{margin:0 0 12px;font-size:14px;font-weight:600;color:#c8d6ff;display:flex;align-items:center;gap:8px}
+  .card h2 .tag{font-size:11px;color:var(--dim);font-weight:400}
+  .big{font-size:30px;font-weight:700;letter-spacing:.5px}
+  .row{display:flex;gap:18px;flex-wrap:wrap}
+  .kpi{min-width:96px}
+  .kpi .n{font-size:22px;font-weight:600}
+  .kpi .l{font-size:12px;color:var(--dim)}
+  .bar{height:6px;border-radius:4px;background:#1b2540;overflow:hidden;margin-top:6px}
+  .bar>i{display:block;height:100%;border-radius:4px;background:linear-gradient(90deg,var(--cyan),#7aa7ff)}
+  table{width:100%;border-collapse:collapse;font-size:12.5px}
+  th,td{text-align:left;padding:6px 8px;border-bottom:1px solid #1a2540}
+  th{color:var(--dim);font-weight:500}
+  .pill{display:inline-block;padding:1px 8px;border-radius:10px;font-size:11px;border:1px solid #2a3a5e;color:var(--dim)}
+  .pill.ok{color:var(--ok);border-color:#2b5c3b}
+  .pill.warn{color:var(--warn);border-color:#5c4a22}
+  .pill.err{color:var(--err);border-color:#5c2b2b}
+  .pill.info{color:#8fb6ff;border-color:#2a3f6e}
+  svg{display:block;width:100%}
+  .legend{display:flex;gap:14px;font-size:11.5px;color:var(--dim);margin-top:6px;flex-wrap:wrap}
+  .legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+  .list{max-height:300px;overflow:auto}
+  .empty{color:var(--dim);font-size:12.5px;padding:10px 0}
+  .searchbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  input[type=search]{flex:1;min-width:200px;background:#0d1526;border:1px solid var(--line);border-radius:10px;
+       color:var(--text);padding:9px 12px;font-size:13px;outline:none}
+  input[type=search]:focus{border-color:#3f5a92}
+  .btn{padding:9px 16px;border-radius:10px;border:1px solid #365070;background:#16233d;color:#cfdcff;cursor:pointer;font-size:13px}
+  .btn:hover{background:#1d2c4b}
+  .res{padding:8px 10px;border-radius:9px;border:1px solid #1a2540;margin-bottom:6px;cursor:pointer}
+  .res:hover{border-color:#3a4b74;background:#141e36}
+  .res .t{color:#eaf0ff;font-size:13px}
+  .res .m{color:var(--dim);font-size:11.5px;margin-top:2px}
+  .res .s{float:right;color:var(--cyan);font-size:11.5px}
+  .muted{color:var(--dim);font-size:12px}
+  footer{padding:18px 22px 40px;color:#55638a;font-size:11.5px}
+</style>
+</head>
+<body>
+<header>
+  <h1>🧠 记忆脉搏 <span class="muted">· 今日变化 / 卫生趋势 / 混合检索</span></h1>
+  <div class="tabs">
+    <button class="tab on" data-v="today">今日变化</button>
+    <button class="tab" data-v="hygiene">卫生趋势</button>
+    <button class="tab" data-v="search">混合检索</button>
+  </div>
+</header>
+<main id="main"></main>
+<footer id="foot"></footer>
+
+<script>
+const API = location.pathname.includes('/memory-brain/') ? '/memory-brain/api' : '/api'
+const $ = s => document.querySelector(s)
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
+const getJSON = async u => { const r = await fetch(u, { cache: 'no-store' }); if (!r.ok) throw new Error(await r.text()); return r.json() }
+
+let VIEW = 'today'
+let CACHE = { pulse: null, hygiene: null }
+
+document.querySelectorAll('.tab').forEach(t => t.onclick = () => {
+  document.querySelectorAll('.tab').forEach(x => x.classList.remove('on'))
+  t.classList.add('on'); VIEW = t.dataset.v; render()
+})
+
+// ───────── 小工具：折线图 ─────────
+function lineChart(series, keys, colors, { h = 130, pad = 16 } = {}) {
+  const n = series.length
+  if (!n) return '<div class="empty">还没有数据</div>'
+  const max = Math.max(1, ...series.flatMap(d => keys.map(k => d[k] || 0)))
+  const W = 100, stepX = n > 1 ? (W - pad * 2 / 5) / (n - 1) : 0
+  const X = i => pad / 5 + i * stepX
+  const Y = v => h - 22 - (v / max) * (h - 44)
+  const paths = keys.map((k, ci) => {
+    const pts = series.map((d, i) => `${X(i).toFixed(2)},${Y(d[k] || 0).toFixed(2)}`).join(' ')
+    return `<polyline points="${pts}" fill="none" stroke="${colors[ci]}" stroke-width="1.6" stroke-linejoin="round" opacity=".95"/>`
+  }).join('')
+  const labels = series.map((d, i) => i % 2 === 0 ? `<text x="${X(i)}" y="${h - 4}" font-size="4.2" fill="#6b7ba0" text-anchor="middle">${esc(String(d.day || d.hour).slice(-5))}</text>` : '').join('')
+  return `<svg viewBox="0 0 100 ${h}" preserveAspectRatio="none" style="height:${h}px">
+    <line x1="4" y1="${h - 22}" x2="96" y2="${h - 22}" stroke="#1e2a44" stroke-width=".6"/>
+    ${paths}${labels}
+  </svg>`
+}
+
+function bars(series, key, color, { h = 110 } = {}) {
+  const n = series.length
+  if (!n) return ''
+  const max = Math.max(1, ...series.map(d => d[key] || 0))
+  const w = 100 / n
+  return `<svg viewBox="0 0 100 ${h}" preserveAspectRatio="none" style="height:${h}px">
+    ${series.map((d, i) => {
+      const v = d[key] || 0
+      const bh = (v / max) * (h - 26)
+      return `<rect x="${(i * w + w * 0.16).toFixed(2)}" y="${(h - 18 - bh).toFixed(2)}" width="${(w * 0.68).toFixed(2)}" height="${bh.toFixed(2)}" fill="${color}" opacity=".9" rx=".6"/>`
+    }).join('')}
+    ${series.map((d, i) => i % 3 === 0 ? `<text x="${(i * w + w / 2).toFixed(2)}" y="${h - 4}" font-size="4" fill="#6b7ba0" text-anchor="middle">${String(d.hour).padStart(2, '0')}</text>` : '').join('')}
+  </svg>`
+}
+
+// ───────── 今日变化 ─────────
+async function viewToday() {
+  if (!CACHE.pulse) CACHE.pulse = await getJSON(`${API}/pulse`)
+  const p = CACHE.pulse
+  if (!p.ok) return `<div class="card">读记忆库失败：${esc(p.error)}</div>`
+  const s = p.today_sum
+  const heat = p.hourly.slice(-12)
+  return `
+  <div class="card" style="grid-column:1/-1">
+    <h2>今天的三个数字 <span class="tag">${esc(p.today)} · 共 ${p.total} 条记忆，${p.active_total} 条在用</span></h2>
+    <div class="row">
+      <div class="kpi"><div class="n" style="color:var(--cyan)">${s.created}</div><div class="l">新增</div></div>
+      <div class="kpi"><div class="n" style="color:var(--gold)">${s.updated}</div><div class="l">改写</div></div>
+      <div class="kpi"><div class="n" style="color:var(--pink)">${s.recalled}</div><div class="l">被召回</div></div>
+      <div class="kpi"><div class="n">${p.week_delta.last7}</div><div class="l">近 7 天动静（前 7 天 ${p.week_delta.prev7}）</div></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>近 14 天节奏 <span class="tag">新增 / 改写 / 召回</span></h2>
+    ${lineChart(p.series, ['created', 'updated', 'recalled'], ['#57d8c9', '#ffbe55', '#ff77a9'])}
+    <div class="legend"><span><i style="background:#57d8c9"></i>新增</span><span><i style="background:#ffbe55"></i>改写</span><span><i style="background:#ff77a9"></i>召回</span></div>
+  </div>
+
+  <div class="card">
+    <h2>最近 12 小时热力 <span class="tag">每条柱子＝1 小时</span></h2>
+    ${bars(heat, 'write', '#7aa7ff')}
+    <div class="muted">蓝柱＝写入（新增+改写）；右半段是刚才这几个小时的实时动静</div>
+  </div>
+
+  <div class="card">
+    <h2>今天动过的分区</h2>
+    ${(() => {
+      const e = Object.entries(p.by_region_today || {})
+      if (!e.length) return '<div class="empty">今天还没动过任何分区</div>'
+      const ZH = { cortex: '大脑中枢', plugins: '插件生态', skills: '技能库', projects: '记忆库', hippo: '海马体', soul: '用户灵魂', review: '论衡', topics: '语言中枢' }
+      const max = Math.max(...e.map(x => x[1]))
+      return e.sort((a, b) => b[1] - a[1]).map(([k, v]) => `
+        <div style="margin-bottom:8px">
+          <div style="display:flex;justify-content:space-between;font-size:12.5px"><span>${ZH[k] || k}</span><span class="muted">${v}</span></div>
+          <div class="bar"><i style="width:${Math.round(v / max * 100)}%"></i></div>
+        </div>`).join('')
+    })()}
+  </div>
+
+  <div class="card">
+    <h2>今天被召回最多的 <span class="tag">召回＝真的被用上了</span></h2>
+    <div class="list">
+      ${(p.recent_hits || []).length ? p.recent_hits.map(h => `
+        <div class="res"><span class="s">${new Date(h.at).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}</span>
+          <div class="t">${esc(h.title || '(无标题)')}</div>
+          <div class="m">${esc(h.level)} · 累计命中 ${h.hit_count} 次</div></div>`).join('')
+        : '<div class="empty">今天还没有记忆被召回</div>'}
+    </div>
+  </div>
+
+  <div class="card" style="grid-column:1/-1">
+    <h2>侧车事件流 <span class="tag">读 / 写 / 召回 / 同步</span></h2>
+    <div class="list">
+      ${(p.events || []).length ? `<table><thead><tr><th>时间</th><th>类型</th><th>对象</th></tr></thead><tbody>
+        ${[...p.events].reverse().slice(0, 20).map(e => `<tr><td class="muted">${esc(new Date(e.ts || 0).toLocaleString('zh-CN'))}</td>
+          <td><span class="pill">${esc(e.kind || '')}</span></td><td>${esc(String(e.ref || '').slice(0, 8))}</td></tr>`).join('')}
+      </tbody></table>` : '<div class="empty">还没有事件</div>'}
+    </div>
+  </div>`
+}
+
+// ───────── 卫生趋势 ─────────
+async function viewHygiene() {
+  if (!CACHE.hygiene) CACHE.hygiene = await getJSON(`${API}/hygiene`)
+  const h = CACHE.hygiene
+  if (!h.ok) return `<div class="card">读记忆库失败：${esc(h.error)}</div>`
+  const L = h.live
+  const trendTxt = h.trend ? (h.trend.score >= 0 ? `比 ${h.trend.since} 涨了 ${h.trend.score} 分` : `比 ${h.trend.since} 掉了 ${Math.abs(h.trend.score)} 分`) : '还没有历史快照可比'
+  const subKeys = [['fresh', '新鲜度', '#57d8c9'], ['strength', '平均强度', '#7aa7ff'], ['recall', '召回覆盖', '#ff77a9'], ['integrity', '关键词完整度', '#ffbe55'], ['coverage', '分区覆盖', '#b48cff'], ['active', '在库率', '#69db7c']]
+  return `
+  <div class="card" style="grid-column:1/-1">
+    <h2>健康分 <span class="tag">${esc(trendTxt)}</span></h2>
+    <div class="row" style="align-items:center">
+      <div class="big" style="color:${L.score >= 75 ? 'var(--ok)' : L.score >= 50 ? 'var(--warn)' : 'var(--err)'}">${L.score}</div>
+      <div class="muted">/ 100　共 ${L.total} 条 · 在用 ${L.active} · 归档 ${L.archived}<br>
+        库体积 ${h.db_mb ?? '-'} MB · 快照 ${h.history.length - 1} 份</div>
+    </div>
+    <div style="margin-top:14px">
+      ${subKeys.map(([k, label, c]) => `
+        <div style="margin-bottom:9px">
+          <div style="display:flex;justify-content:space-between;font-size:12.5px"><span>${label}</span><span class="muted">${L.sub[k]}%</span></div>
+          <div class="bar"><i style="width:${L.sub[k]}%;background:${c}"></i></div>
+        </div>`).join('')}
+    </div>
+  </div>
+
+  <div class="card" style="grid-column:1/-1">
+    <h2>历史曲线 <span class="tag">用每天的快照算，不是估算</span></h2>
+    ${lineChart(h.history, ['score'], ['#57d8c9'], { h: 150 })}
+    <div class="legend"><span><i style="background:#57d8c9"></i>健康分</span><span>最后一点是今天的实时值</span></div>
+  </div>
+
+  <div class="card">
+    <h2>体检数字</h2>
+    <table>
+      <tr><th>近 7 天有动静</th><td>${L.fresh_7d} 条</td></tr>
+      <tr><th>30 天没动过</th><td>${L.stale_30d} 条</td></tr>
+      <tr><th>强度 &lt; 0.25（濒临遗忘）</th><td>${L.faint} 条</td></tr>
+      <tr><th>30 天内被召回</th><td>${L.recalled_30d} 条</td></tr>
+      <tr><th>带关键词</th><td>${L.with_keywords} / ${L.total}</td></tr>
+      <tr><th>平均强度</th><td>${L.avg_strength}</td></tr>
+    </table>
+  </div>
+
+  <div class="card">
+    <h2>该做什么</h2>
+    ${(h.issues || []).map(i => `<div style="margin-bottom:9px;display:flex;gap:8px;align-items:flex-start">
+      <span class="pill ${esc(i.level)}">${({ error: '问题', warn: '注意', info: '提示', ok: '良好' })[i.level] || '提示'}</span>
+      <span style="font-size:12.5px">${esc(i.text)}</span></div>`).join('')}
+    <div class="muted" style="margin-top:12px">快照目录：${esc(h.snapshot_dir)}</div>
+  </div>`
+}
+
+// ───────── 混合检索 ─────────
+async function viewSearch() {
+  const q = ($('#q') && $('#q').value || '').trim()
+  let res = null, err = ''
+  if (q) { try { res = await getJSON(`${API}/search?q=${encodeURIComponent(q)}`) } catch (e) { err = String(e.message || e) } }
+  return `
+  <div class="card" style="grid-column:1/-1">
+    <h2>混合检索 <span class="tag">BM25 词面 + 关键词模糊 + 强度/新鲜度先验，本地 SQLite 完成，不联网</span></h2>
+    <div class="searchbar">
+      <input type="search" id="q" value="${esc(q)}" placeholder="试试：记忆 / 插件 / 项目 …（支持中文双字切词，搜「记忆」能命中「记忆库」）">
+      <button class="btn" id="go">检索</button>
+      <button class="btn" id="rebuild" title="重建 FTS5 索引">重建索引</button>
+    </div>
+    <div class="muted" id="stat" style="margin-top:10px">
+      ${res ? `命中 ${res.total} 条 · 模式 ${res.mode} · 索引命中 ${res.fts_hits} 条` : (err ? '出错：' + esc(err) : '输入关键词后按回车或点检索')}
+    </div>
+    <div class="list" id="out" style="margin-top:12px">
+      ${res && res.items.length ? res.items.map(it => `
+        <div class="res"><span class="s">${it.score}</span>
+          <div class="t">${esc(it.title || it.label || '(无标题)')}</div>
+          <div class="m">${esc(it.level)} · ${esc(it.project || '—')} · 强度 ${it.strength} · ${esc((it.content || '').slice(0, 70))}</div>
+        </div>`).join('') : (q && res ? '<div class="empty">没搜到，换个词或点「重建索引」</div>' : '')}
+    </div>
+  </div>`
+}
+
+// ───────── 渲染 ─────────
+async function render() {
+  const main = $('#main')
+  main.innerHTML = '<div class="card">加载中…</div>'
+  try {
+    if (VIEW === 'today') main.innerHTML = await viewToday()
+    else if (VIEW === 'hygiene') main.innerHTML = await viewHygiene()
+    else {
+      main.innerHTML = await viewSearch()
+      const go = $('#go'), reb = $('#rebuild'), inp = $('#q')
+      const run = async () => { main.innerHTML = await viewSearch(); bindSearch() }
+      const bindSearch = () => {
+        const g2 = $('#go'), r2 = $('#rebuild'), i2 = $('#q')
+        g2 && (g2.onclick = run)
+        i2 && (i2.onkeydown = e => { if (e.key === 'Enter') run() })
+        r2 && (r2.onclick = async () => {
+          r2.textContent = '重建中…'
+          await fetch(`${API}/fts/rebuild`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }).catch(() => {})
+          r2.textContent = '重建索引'
+          run()
+        })
+      }
+      bindSearch()
+    }
+  } catch (e) {
+    main.innerHTML = `<div class="card">加载失败：${esc(e.message || e)}</div>`
+  }
+  $('#foot').textContent = `数据源：本机 .dsh-meow/memory.db　·　只读观测，写入仍走 meow-memory　·　${new Date().toLocaleString('zh-CN')}`
+}
+
+render()
+setInterval(() => { if (VIEW === 'today') { CACHE.pulse = null; render() } }, 60000)
+</script>
+</body>
+</html>
